@@ -20,32 +20,131 @@ jobs:
           workload_identity_provider: projects/970920152876/locations/global/workloadIdentityPools/berliam-github/providers/github-actions
           service_account: berliam-alertas@berliam-competencias.iam.gserviceaccount.com
           token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/firebase.messaging
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
           create_credentials_file: false
 
-      - name: Enviar notificacion de prueba
+      - name: Calcular y enviar alertas
         env:
           ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           DEVICE_TOKEN: ${{ secrets.FCM_DEVICE_TOKEN }}
         run: |
-          jq -n --arg token "$DEVICE_TOKEN" \
-            '{
-              message: {
-                token: $token,
-                notification: {
-                  title: "BERLIAM - Alertas",
-                  body: "Conexion automatica desde GitHub funcionando."
-                }
+          node <<'JS'
+          const headers = {
+            Authorization: `Bearer ${process.env.ACCESS_TOKEN}`,
+            'Content-Type': 'application/json'
+          };
+
+          const project = 'berliam-competencias';
+          const url = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/competencias/matriz`;
+
+          async function read(path) {
+            const res = await fetch(path, {headers});
+            if (!res.ok) throw Error(`Error Firestore: ${res.status}`);
+            return (await res.json()).fields;
+          }
+
+          async function main() {
+            const meta = await read(url);
+            const count = Number(meta.count.integerValue);
+            const version = meta.version.stringValue;
+
+            if (!Number.isInteger(count) || count < 1 || count > 80)
+              throw Error('Cantidad de partes invalida');
+
+            const parts = await Promise.all(
+              Array.from({length: count}, (_, i) =>
+                read(`${url}/partes/${i}`)
+              )
+            );
+
+            if (parts.some(p => p.version.stringValue !== version))
+              throw Error('La matriz cambio durante la lectura');
+
+            const D = JSON.parse(
+              parts.map(p => p.payload.stringValue).join('')
+            );
+
+            const ref = new Intl.DateTimeFormat('en-CA', {
+              timeZone: 'America/Santiago',
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit'
+            }).format(new Date());
+
+            const day = 86400000;
+            let vencidos = 0, d7 = 0, d15 = 0;
+            let d30 = 0, d45 = 0;
+
+            for (const r of D.records) {
+              if (r[2] === 'No aplica' || r[2] === 'Homologado')
+                continue;
+
+              const c = D.courses[r[1]];
+              if (!c || !D.workers[r[0]]) continue;
+
+              let d;
+
+              if (c[2] === 'Vencimiento' && r[3] &&
+                  Number.isFinite(Date.parse(r[3]))) {
+                d = Math.round(
+                  (Date.parse(r[3]) - Date.parse(ref)) / day
+                );
+              } else {
+                if (typeof r[4] !== 'number' ||
+                    !Number.isFinite(r[4]) ||
+                    !Number.isFinite(Date.parse(D.base))) continue;
+
+                d = Math.floor(r[4] - Math.round(
+                  (Date.parse(ref) - Date.parse(D.base)) / day
+                ));
               }
-            }' > mensaje.json
 
-          curl --fail --silent --show-error \
-            -X POST \
-            -H "Authorization: Bearer $ACCESS_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d @mensaje.json \
-            "https://fcm.googleapis.com/v1/projects/berliam-competencias/messages:send" \
-            -o /dev/null
+              if (d < 0) vencidos++;
+              else {
+                if (d <= 7) d7++;
+                if (d <= 15) d15++;
+                if (d <= 30) d30++;
+                if (d <= 45) d45++;
+              }
+            }
 
-          rm -f mensaje.json
-          echo "Notificacion enviada correctamente"
+            if (!process.env.DEVICE_TOKEN)
+              throw Error('Falta el token del dispositivo');
+
+            const body = [
+              `Vencidos: ${vencidos}`,
+              `7 dias: ${d7}`,
+              `15 dias: ${d15}`,
+              `30 dias: ${d30}`,
+              `45 dias: ${d45}`,
+              'Revisa el detalle en Berliam.'
+            ].join(' | ');
+
+            const res = await fetch(
+              `https://fcm.googleapis.com/v1/projects/${project}/messages:send`,
+              {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                  message: {
+                    token: process.env.DEVICE_TOKEN,
+                    notification: {
+                      title: 'BERLIAM - Resumen de competencias',
+                      body
+                    }
+                  }
+                })
+              }
+            );
+
+            if (!res.ok)
+              throw Error(`Error de envio FCM: ${res.status}`);
+
+            console.log('Resumen enviado correctamente');
+          }
+
+          main().catch(() => {
+            console.error('Fallo la consulta o el envio de alertas');
+            process.exit(1);
+          });
+          JS
