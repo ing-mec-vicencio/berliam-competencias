@@ -1,0 +1,14 @@
+name: BERLIAM - Alertas diarias
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  alertas:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar automatizacion
+        run: echo "BERLIAM 3.5 - Automatizacion operativa"
