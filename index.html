@@ -24,7 +24,7 @@ D={workers:[],courses:[],records:[],base:new Date().toISOString().slice(0,10),al
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth, setPersistence, inMemoryPersistence, signInWithEmailAndPassword, onAuthStateChanged, signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {getFirestore, doc, getDocFromServer, onSnapshot, runTransaction, serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
-const cfg={apiKey:"AIzaSyBdjhbuZAzPDEuQY0EMHKoYVLJfVd526sQ",authDomain:"berliam-competencias.firebaseapp.com",projectId:"berliam-competencias",appId:"1:970920152876:web:2ad7b5540a995f3711e689",messagingSenderId:"970920152876"};
+const cfg={"apiKey":"AIzaSyBdjhbuZAzPDEuQY0EMHKoYVlJfVd526sQ","authDomain":"berliam-competencias.firebaseapp.com","projectId":"berliam-competencias","storageBucket":"berliam-competencias.firebasestorage.app","messagingSenderId":"970920152876","appId":"1:970920152876:web:2ad7b5540a995f3711e689"};
 const app=initializeApp(cfg),auth=getAuth(app),db=getFirestore(app),meta=doc(db,'competencias','matriz');
 const el=id=>document.getElementById(id);let unsub=null, generation=0, authorized=false;
 const empty=()=>({workers:[],courses:[],records:[],base:new Date().toISOString().slice(0,10),alert:45});
