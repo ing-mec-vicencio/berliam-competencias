@@ -2,6 +2,10 @@ name: BERLIAM - Alertas diarias
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 8 * * *'
+      timezone: 'America/Santiago'
+
 
 permissions:
   contents: read
